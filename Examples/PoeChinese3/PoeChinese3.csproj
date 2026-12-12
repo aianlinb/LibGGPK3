@@ -2,6 +2,7 @@
 	
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
+		<Version>2.7.5.1</Version>
 	</PropertyGroup>
 	
 	<ItemGroup>

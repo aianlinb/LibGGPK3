@@ -1,4 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<Version>2.7.5.1</Version>
+	</PropertyGroup>
 	
 	<ItemGroup>
 		<ProjectReference Include="../../LibBundledGGPK3/LibBundledGGPK3.csproj" />

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -156,18 +157,22 @@ public class MainWindow : Form {
 				} catch { /* No permission */ }
 			}
 
-			if (OperatingSystem.IsMacOS() && (TrySetPath("~/Library/Application Support/Path of Exile/Content.ggpk", true)
-				|| TrySetPath("~/Library/Application Support/Steam/steamapps/common/Path of Exile/Bundles2/_.index.bin", true)))
+			string x86;
+			if (OperatingSystem.IsWindows() && (TrySetPath(
+				(x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolderOption.DoNotVerify))
+					+ @"\Grinding Gear Games\Path of Exile\Content.ggpk")
+				|| TrySetPath(x86 + @"\Steam\steamapps\common\Path of Exile\Bundles2\_.index.bin")))
 				return;
-			if (OperatingSystem.IsWindows() && (TrySetPath(@"C:\Program Files (x86)\Grinding Gear Games\Path of Exile\Content.ggpk")
-				|| TrySetPath(@"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile\Bundles2\_.index.bin")))
+			string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
+			if (OperatingSystem.IsMacOS() && (TrySetPath(home + "/Library/Application Support/Path of Exile/Content.ggpk")
+				|| TrySetPath(home + "/Library/Application Support/Steam/steamapps/common/Path of Exile/Bundles2/_.index.bin")))
 				return;
 			if (OperatingSystem.IsLinux())
-				TrySetPath("~/.steam/steam/steamapps/common/Path of Exile/Bundles2/_.index.bin", true);
+				TrySetPath(home + "/.steam/steam/steamapps/common/Path of Exile/Bundles2/_.index.bin");
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
-			bool TrySetPath(string path, bool expand = false) {
-				if (File.Exists(expand ? Utils.ExpandPath(path) : path)) {
+			bool TrySetPath(string path) {
+				if (File.Exists(path)) {
 					ggpkPath.Text = path;
 					return true;
 				}
@@ -177,50 +182,11 @@ public class MainWindow : Form {
 	}
 
 	private async void OnButtonClick(object? sender, EventArgs e) {
-		var path = await VerifyPath();
-		if (path is null)
-			return;
-
-		try {
-			output.Append("Getting patch information . . .\n", true);
-			using var jd = await JsonDocument.ParseAsync(await http.GetStreamAsync(tw.Checked ? "https://poedb.tw/fg/pin_tw.json" : "https://poedb.tw/fg/pin_cn.json"));
-			var json = jd.RootElement;
-			var url = await PatchClient.GetPatchCdnUrlAsync(PatchClient.ServerEndPoints.US);
-			var officialVersion = url[(url.LastIndexOf('/', url.Length - 2) + 1)..^1];
-			if (json.GetProperty("version").GetString()! != officialVersion) {
-				MessageBox.Show(this, "Server Version not match Patch Version\n編年史中文化更新中，請稍後再嘗試", "Error", MessageBoxType.Error);
-				output.Append("\nVersion not matched!\n", true);
-				return;
-			}
-			if (json.GetProperty("pin").GetString()! != pin.Text) {
-				MessageBox.Show(this, "無效的PIN碼\n請詳閱: https://poedb.tw/chinese", "Error", MessageBoxType.Error);
-				output.Append("\nPIN verification failed!\n", true);
-				return;
-			}
-
-			var md5 = json.GetProperty("md5").GetString()!;
-			output.Append("Downloading patch file . . .\n", true);
-			var b = await http.GetByteArrayAsync("https://poedb.tw/fg/" + md5 + ".zip");
-			if (!md5.Equals(Convert.ToHexString(System.Security.Cryptography.MD5.HashData(b)), StringComparison.OrdinalIgnoreCase)) {
-				MessageBox.Show(this, "下載檔案的MD5校驗失敗，請檢查網路環境後再重試", "Error", MessageBoxType.Error);
-				output.Append("\nMD5 verification failed!\n", true);
-				return;
-			}
-			Apply(path, new ZipArchive(new MemoryStream(b)));
-		} catch (Exception ex) {
-			MessageBox.Show(this, ex.ToString(), "Error", MessageBoxType.Error);
-			output.Append("Error!\n", true);
-		}
+		Apply(true);
 	}
 
 	private async void OnZipButtonClick(object? sender, EventArgs e) {
-		var path = await VerifyPath();
-		if (path is null)
-			return;
-
-		MessageBox.Show(this, "使用zip方式中文化將不會驗證遊戲版本和檔案完整性!\n請確認已先將遊戲和zip更新到最新版本，否則將導致遊戲崩潰!",
-			"Warning", MessageBoxButtons.OK, MessageBoxType.Warning);
-		Apply(path);
+		Apply(false);
 	}
 
 	private async Task<string?> VerifyPath() {
@@ -239,25 +205,73 @@ public class MainWindow : Form {
 		return path;
 	}
 
-	private async void Apply(string path, ZipArchive? zip = null) {
-		if (zip is null) {
-			using var ofd = new OpenFileDialog() {
-				Filters = { new("Zip File", ".zip") }
-			};
-			if (ofd.ShowDialog(this) != DialogResult.Ok)
-				return;
-			zip = ZipFile.OpenRead(ofd.FileName);
+	private async Task<byte[]?> DownloadPatch(bool poe2) {
+		output.Append("Getting patch information . . .\n", true);
+		var baseUrl = poe2 ? "https://poe2db.tw/fg2/" : "https://poedb.tw/fg/";
+		using var jd = await JsonDocument.ParseAsync(await http.GetStreamAsync(baseUrl + (tw.Checked ? "pin_tw.json" : "pin_cn.json")));
+		var json = jd.RootElement;
+		var url = await PatchClient.GetPatchCdnUrlAsync(PatchClient.ServerEndPoints.US);
+		var officialVersion = url[(url.LastIndexOf('/', url.Length - 2) + 1)..^1];
+		if (json.GetProperty("version").GetString()! != officialVersion) {
+			MessageBox.Show(this, "Server Version not match Patch Version\n編年史中文化更新中，請稍後再嘗試", "Error", MessageBoxType.Error);
+			output.Append("\nVersion not matched!\n", true);
+			return null;
+		}
+		if (json.GetProperty("pin").GetString()! != pin.Text) {
+			MessageBox.Show(this, $"無效的PIN碼\n請詳閱: https://poe{(poe2 ? "2" : "")}db.tw/chinese", "Error", MessageBoxType.Error);
+			output.Append("\nPIN verification failed!\n", true);
+			return null;
 		}
 
+		var md5 = json.GetProperty("md5").GetString()!;
+		output.Append("Downloading patch file . . .\n", true);
+		var b = await http.GetByteArrayAsync($"{baseUrl}{md5}.zip");
+		if (!md5.Equals(Convert.ToHexString(System.Security.Cryptography.MD5.HashData(b)), StringComparison.OrdinalIgnoreCase)) {
+			MessageBox.Show(this, "下載檔案的MD5校驗失敗，請檢查網路環境後再重試", "Error", MessageBoxType.Error);
+			output.Append("\nMD5 verification failed!\n", true);
+			return null;
+		}
+		return b;
+	}
+
+	private async void Apply(bool download) {
+		var path = await VerifyPath();
+		if (path is null)
+			return;
+
+		if (!download)
+			MessageBox.Show(this, "使用zip方式中文化將不會驗證遊戲版本和檔案完整性!\n請確認已先將遊戲和zip更新到最新版本，否則將導致遊戲崩潰!",
+				"Warning", MessageBoxButtons.OK, MessageBoxType.Warning);
+
+		ZipArchive? zip = null;
 		BundledGGPK? ggpk = null;
 		LibBundle3.Index index = null!;
 		try {
 			output.Append($"Reading ggpk/index: {path}\n", true);
 			if (path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) {
-				index = await Task.Run(() => new LibBundle3.Index(path));
+				index = await Task.Run(() => new LibBundle3.Index(path, false));
 			} else {
 				ggpk = await Task.Run(() => new BundledGGPK(path, false));
 				index = ggpk.Index;
+			}
+
+			if (download) {
+				string p;
+				bool poe2 = ggpk is null
+					? File.Exists(p = Path.GetFullPath($"{path}/../../gateway_list.txt"))
+						&& File.ReadAllText(p, Encoding.Unicode).Contains("pathofexile2")
+					: ggpk.Root["gateway_list.txt"] is LibGGPK3.Records.FileRecord fr
+						&& Encoding.Unicode.GetString(fr.Read()).Contains("pathofexile2");
+				if (await DownloadPatch(poe2) is not byte[] b)
+					return;
+				zip = new ZipArchive(new MemoryStream(b));
+			} else {
+				using var ofd = new OpenFileDialog() {
+					Filters = { new("Zip File", ".zip") }
+				};
+				if (ofd.ShowDialog(this) != DialogResult.Ok)
+					return;
+				zip = ZipFile.OpenRead(ofd.FileName);
 			}
 
 			var total = zip.Entries.Count(e => !e.FullName.EndsWith('/')/* !dir */);
@@ -285,10 +299,13 @@ public class MainWindow : Form {
 				output.Append($"Error: {total} files failed to add/replace!\n", true);
 			else
 				output.Append("中文化完成!\n", true);
+		} catch (Exception ex) {
+			MessageBox.Show(this, ex.ToString(), "Error", MessageBoxType.Error);
+			output.Append("Error!\n", true);
 		} finally {
-			zip.Dispose();
-			ggpk?.Dispose();
+			zip?.Dispose();
 			index?.Dispose();
+			ggpk?.Dispose();
 		}
 	}
 

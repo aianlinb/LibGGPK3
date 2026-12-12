@@ -16,7 +16,7 @@
 				<TargetFramework Condition="!$(TargetFramework.EndsWith('-windows'))">$(TargetFramework)-windows</TargetFramework>
 			</PropertyGroup>
 			<ItemGroup>
-				<PackageReference Include="Eto.Platform.Wpf" Version="*" />
+				<PackageReference Include="Eto.Platform.Wpf" Version="2.11.0" />
 			</ItemGroup>
 		</When>
 		
@@ -26,7 +26,7 @@
 				<DefineConstants>Mac;$(DefineConstants)</DefineConstants>
 			</PropertyGroup>
 			<ItemGroup>
-				<PackageReference Include="Eto.Platform.Mac64" Version="*" />
+				<PackageReference Include="Eto.Platform.Mac64" Version="2.11.0" />
 			</ItemGroup>
 		</When>
 		
@@ -35,7 +35,7 @@
 				<DefineConstants>Linux;$(DefineConstants)</DefineConstants>
 			</PropertyGroup>
 			<ItemGroup>
-				<PackageReference Include="Eto.Platform.Gtk" Version="*" />
+				<PackageReference Include="Eto.Platform.Gtk" Version="2.11.0" />
 			</ItemGroup>
 		</When>
 	</Choose>

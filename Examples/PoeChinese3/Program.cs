@@ -188,7 +188,8 @@ public static class Program {
 		const string data = "\t<!-- Added by aianlinb -->\r\n"
 			+ "\t<InstalledFont id=\"Custom\" typeface=\"Custom\" value=\"Art/2DArt/Fonts/Koruri-Regular.ttf\"/>\r\n";
 		
-		var result = $"{str[..i]}{data}{str[i..]}".Replace("Microsoft JhengHei", "Custom");
+		var result = $"{str[..i]}{data}{str[i..]}"
+			.Replace("Microsoft JhengHei", "Custom").Replace("Noto Sans CJK TC", "Custom");
 		xml.Write(MemoryMarshal.AsBytes(result.AsSpan()));
 	}
 
