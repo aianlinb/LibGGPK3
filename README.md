@@ -23,6 +23,13 @@ Combination of LibGGPK3 and LibBundle3
 Handle both Content.ggpk and the bundle files in it  
 For Standalone-Client users
 
+# Official standalone-client loose bundle patches
+For standalone-client `Content.ggpk` patches, the bundled index remains in `Content.ggpk` while modified bundles are written under `Bundles2/LibGGPK3/`. The patch state is stored under `%APPDATA%/LibGGPK3/OfficialLooseBundlePatch/` and is required for rollback.
+
+Multiple patch operations can be layered while the embedded index remains at the same game version: each `ApplyZip`/`ApplyFile` call is its own transaction, and `Restore()` always returns everything to the state captured before the *first* layer. Each operation is transactional: a failed operation restores the embedded index and all loose bundles to their state before that operation (i.e. to the previous layer, not necessarily to the original). If the embedded index changes because the game updates, `Restore()` refuses (throws `OfficialLooseBundlePatchOutdatedException`) rather than risk reverting a newer index; call `OfficialLooseBundlePatch.DiscardState()` instead to drop the stale patch records (loose bundles + state) without touching the current embedded index.
+
+`PatchBundledGGPK3 <PathToGGPK> <ZipFile>` uses the same loose-bundle transactions. Run `PatchBundledGGPK3 <PathToGGPK> --restore` to restore the state before the first patch layer. For `_.index.bin`, continue using `PatchBundle3`; its behavior is unchanged.
+
 # Examples
 Sample programs to realize some simple features of the libraries  
 ***VisualGGPK3 is not yet completed***

@@ -6,6 +6,7 @@
 	
 	<ItemGroup>
 		<ProjectReference Include="../../LibBundledGGPK3/LibBundledGGPK3.csproj" />
+		<None Include="../../LibBundle3/oo2core/oo2core.dll" Condition="Exists('$(MSBuildProjectDirectory)/../../LibBundle3/oo2core/oo2core.dll')" Link="oo2core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 	</ItemGroup>
 	
 	<Import Project="../EtoForms.props" />

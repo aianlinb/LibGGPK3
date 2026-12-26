@@ -430,3 +430,6 @@ FodyWeavers.xsd
 
 # oo2core libraries
 oo2core/
+
+# CodeGraph local index
+.codegraph/

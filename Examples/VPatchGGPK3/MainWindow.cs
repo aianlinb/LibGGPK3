@@ -251,10 +251,10 @@ public class MainWindow : Form {
 			if (path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) {
 				index = await Task.Run(() => new LibBundle3.Index(path, false));
 			} else {
-				ggpk = await Task.Run(() => new BundledGGPK(path, false));
+				var looseDirectory = OfficialLooseBundlePatch.GetLooseBundlesDirectory(path);
+				ggpk = await Task.Run(() => new BundledGGPK(path, false, looseDirectory));
 				index = ggpk.Index;
 			}
-
 			if (download) {
 				string p;
 				bool poe2 = ggpk is null
@@ -274,29 +274,19 @@ public class MainWindow : Form {
 				zip = ZipFile.OpenRead(ofd.FileName);
 			}
 
-			var total = zip.Entries.Count(e => !e.FullName.EndsWith('/')/* !dir */);
+			var total = zip.Entries.Count(e => !e.FullName.EndsWith('/'));
 			output.Append($"Applying {total} files . . .\n", true);
-			await Task.Run(() => {
-				if (zip.Entries.Any(e => e.FullName.Equals("Bundles2/_.index.bin", StringComparison.OrdinalIgnoreCase))) {
-					if (ggpk is null) {
-						zip.ExtractToDirectory(Path.GetDirectoryName(Path.GetDirectoryName(path))!, true);
-						total = 0;
-					} else {
-						total -= GGPK.Replace(ggpk.Root, zip.Entries, (fr, p, added) => {
-							Application.Instance.Invoke(() => output.Append($"{(added ? "Added: " : "Replaced: ")}{p}\n"));
-							return false;
-						}, allowAdd: true);
-					}
-				} else {
-					total -= LibBundle3.Index.Replace(index, zip.Entries, (fr, p) => {
-						Application.Instance.Invoke(() => output.Append($"Replaced: {p}\n"));
-						return false;
-					});
-				}
-			});
-			output.Append("\nAll finished\n", true);
-			if (total > 0)
-				output.Append($"Error: {total} files failed to add/replace!\n", true);
+			if (ggpk is not null) {
+				total = await Task.Run(() => OfficialLooseBundlePatch.ApplyZip(ggpk, path, zip, p => Application.Instance.Invoke(() => output.Append($"Replaced: {p}\n"))));
+			} else {
+				total = await Task.Run(() => LibBundle3.Index.Replace(index!, zip.Entries, (fr, p) => {
+					Application.Instance.Invoke(() => output.Append($"Replaced: {p}\n"));
+					return false;
+				}));
+			}
+				output.Append("\nAll finished\n", true);
+			if (total <= 0)
+				output.Append("Error: no files were replaced!\n", true);
 			else
 				output.Append("中文化完成!\n", true);
 		} catch (Exception ex) {
@@ -317,20 +307,46 @@ public class MainWindow : Form {
 		if (path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) {
 			MessageBox.Show(this, "還原不支援Steam/Epic版本，請使用各平台驗證遊戲檔案的功能", "Error", MessageBoxButtons.OK, MessageBoxType.Error);
 			return;
-		} else {
-			output.Append($"Reading ggpk: {path}\n", true);
-			using var ggpk = await Task.Run(() => new GGPK(path));
-			ggpk.EraseRootHash();
-			if (ggpk.Root.TryFindNode("Bundles2/_.index.bin", out var node)) {
-				node.Remove();
-				output.Append("Removed: Bundles2/_.index.bin\n", true);
+		}
+
+		try {
+			output.Append($"Restoring: {path}\n", true);
+			await Task.Run(() => OfficialLooseBundlePatch.Restore(path));
+			output.Append("Restored embedded index and removed loose bundle files.\n", true);
+		} catch (FileNotFoundException ex) when (ex.FileName == OfficialLooseBundlePatchState.GetStatePath(path)) {
+			MessageBox.Show(this, "沒有偵測到由本工具套用的中文化補丁，無需還原", "Info", MessageBoxButtons.OK, MessageBoxType.Information);
+			return;
+		} catch (OfficialLooseBundlePatchOutdatedException) {
+			output.Append("偵測到內嵌索引已變更（遊戲可能已更新），無法安全還原。\n", true);
+			if (MessageBox.Show(this,
+				"自上次套用補丁後，遊戲的內嵌索引已經變更（遊戲可能已更新），無法安全還原。\r\n\r\n" +
+				"如果您已確認遊戲已更新（或已驗證遊戲檔案），可以改為捨棄過期的補丁記錄：這只會刪除已套用的鬆散 bundle 檔案與記錄，絕不會寫回舊的索引。\r\n\r\n" +
+				"是否要捨棄過期的補丁記錄？",
+				"遊戲是否已更新？", MessageBoxButtons.YesNo, MessageBoxType.Warning) != DialogResult.Yes) {
+				output.Append("已取消。\n\n", true);
+				return;
 			}
-			else
-				output.Append("Warning: Cannot find Bundles2/_.index.bin in GGPK!\n", true);
+			try {
+				OfficialLooseBundlePatch.DiscardState(path);
+				output.Append("已捨棄過期的補丁記錄，目前的內嵌索引未被更動。\n", true);
+			} catch (Exception ex2) {
+				MessageBox.Show(this, "操作已停止，請保留補丁記錄和所有備份檔案。\r\n\r\n" + ex2, "Error", MessageBoxType.Error);
+				output.Append("Error!\n", true);
+				return;
+			}
+			output.Append($"Done!\n\n", true);
+			output.ScrollToEnd();
+			MessageBox.Show(this, "已捨棄過期的補丁記錄", "Done", MessageBoxButtons.OK, MessageBoxType.Information);
+			Close();
+			return;
+		} catch (Exception ex) {
+			MessageBox.Show(this, "還原已停止，請保留補丁記錄和所有備份檔案。\r\n\r\n" + ex, "Error", MessageBoxType.Error);
+			output.Append("Error!\n", true);
+			return;
 		}
 		output.Append($"Done!\n\n", true);
 		output.ScrollToEnd();
-		MessageBox.Show(this, "已移除_.index.bin，請開啟遊戲讓它更新以完成還原", "Done", MessageBoxButtons.OK, MessageBoxType.Information);
+		MessageBox.Show(this, "已還原所有修改", "Done", MessageBoxButtons.OK, MessageBoxType.Information);
 		Close();
 	}
 }

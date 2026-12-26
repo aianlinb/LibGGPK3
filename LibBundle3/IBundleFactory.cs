@@ -6,6 +6,16 @@ namespace LibBundle3;
 
 public interface IBundleFactory {
 	/// <summary>
+	/// Whether an existing bundle may be reused for writing.
+	/// </summary>
+	public bool CanWriteBundle(BundleRecord record) => true;
+
+	/// <summary>
+	/// Whether a new bundle may be created at the specified relative path.
+	/// </summary>
+	public bool CanCreateBundle(string bundlePath) => true;
+
+	/// <summary>
 	/// Create a <see cref="Bundle"/> instance of the <paramref name="record"/>
 	/// </summary>
 	public Bundle GetBundle(BundleRecord record);

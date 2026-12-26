@@ -274,6 +274,24 @@ public class Index : IDisposable {
 	}
 
 	/// <summary>
+	/// Rename a bundle path without changing its file entries.
+	/// </summary>
+	public virtual void RenameBundle(BundleRecord record, string pathWithoutExtension) {
+		EnsureNotDisposed();
+		ArgumentNullException.ThrowIfNull(record);
+		ArgumentException.ThrowIfNullOrWhiteSpace(pathWithoutExtension);
+		if (!ReferenceEquals(record.Index, this) || !_Bundles.Contains(record))
+			throw new ArgumentException("The bundle record does not belong to this index.", nameof(record));
+		if (pathWithoutExtension.EndsWith(".bundle.bin", StringComparison.OrdinalIgnoreCase)
+			|| pathWithoutExtension.StartsWith('/') || pathWithoutExtension.Contains('\\')
+			|| pathWithoutExtension.Split('/').Any(part => part.Length == 0 || part is "." or ".."))
+			throw new ArgumentException("The bundle path must be a safe relative path without the .bundle.bin extension.", nameof(pathWithoutExtension));
+		if (_Bundles.Any(other => !ReferenceEquals(other, record) && other._Path.Equals(pathWithoutExtension, StringComparison.OrdinalIgnoreCase)))
+			throw new InvalidOperationException($"A bundle named {pathWithoutExtension} already exists in this index.");
+		record._Path = pathWithoutExtension;
+	}
+
+	/// <summary>
 	/// Save the _.index.bin file.
 	/// Call this after modifying the files or bundles.
 	/// </summary>
@@ -294,7 +312,7 @@ public class Index : IDisposable {
 			using var removed = new ValueList<BundleRecord>();
 			for (int i = 0; i < CustomBundles.Count; ++i) {
 				var br = CustomBundles[i];
-				if (br.Files.Count == 0) { // Empty bundle
+				if (br.Files.Count == 0 && bundleFactory.CanWriteBundle(br)) { // Empty bundle
 					CustomBundles.RemoveAt(i--);
 					_Bundles.RemoveAt(br.BundleIndex);
 					baseBundle.UncompressedSize -= br.RecordLength;
@@ -322,7 +340,8 @@ public class Index : IDisposable {
 			baseBundle.Save(new(ms.GetBuffer(), 0, (int)ms.Length), compressor, compressionLevel);
 
 			foreach (var br in removed)
-				bundleFactory.DeleteBundle(br.Path);
+				if (bundleFactory.CanWriteBundle(br))
+					bundleFactory.DeleteBundle(br.Path);
 		}
 	}
 
@@ -673,24 +692,17 @@ public class Index : IDisposable {
 
 			Bundle? b = null;
 			foreach (var cb in CustomBundles) {
-				if ((originalSize = GetSize(cb)) < MaxBundleSize && cb.TryGetBundle(out b))
+				if ((originalSize = GetSize(cb)) < MaxBundleSize && bundleFactory.CanWriteBundle(cb) && cb.TryGetBundle(out b))
 					break;
 			}
 
 			if (b is null) { // Create one
 				var path = CUSTOM_BUNDLE_BASE_PATH + CustomBundles.Count;
-				if (CustomBundles.Exists(br => br._Path == path)) {
-					for (var i = 0; i < CustomBundles.Count; i++) {
-						var exists = false;
-						for (var j = 0; j < CustomBundles.Count; j++)
-							if (CustomBundles[j]._Path == CUSTOM_BUNDLE_BASE_PATH + i) {
-								exists = true;
-								break;
-							}
-						if (!exists) {
-							path = CUSTOM_BUNDLE_BASE_PATH + i;
+				if (CustomBundles.Exists(br => br._Path == path) || !bundleFactory.CanCreateBundle(path + ".bundle.bin")) {
+					for (var i = 0; ; i++) {
+						path = CUSTOM_BUNDLE_BASE_PATH + i;
+						if (!CustomBundles.Exists(br => br._Path == path) && bundleFactory.CanCreateBundle(path + ".bundle.bin"))
 							break;
-						}
 					}
 				}
 				b = CreateBundle(path);
@@ -876,6 +888,23 @@ public class Index : IDisposable {
 	[EditorBrowsable(EditorBrowsableState.Advanced)]
 	public ref Stream UnsafeGetStream() {
 		return ref baseBundle.UnsafeGetStream();
+	}
+
+	/// <summary>
+	/// Discards any pending bundle write buffered by <see cref="Records.FileRecord.Write(System.ReadOnlySpan{byte}, bool)"/>
+	/// that hasn't been persisted by <see cref="Save"/> yet, without persisting it and without disposing
+	/// the rest of this <see cref="Index"/>. Releases the open file handle on the bundle currently being
+	/// written to, which would otherwise stay open (and e.g. block deleting that bundle file) until the
+	/// buffered write is flushed by <see cref="Save"/>. Use this to clean up after a failed operation that
+	/// must NOT commit its partial write; <see cref="Dispose"/> would also tear down the whole <see cref="Index"/>.
+	/// </summary>
+	public virtual void DiscardBundleToWrite() {
+		lock (this) {
+			_BundleToWrite?.Dispose();
+			_BundleToWrite = null;
+			_BundleStreamToWrite?.Dispose();
+			_BundleStreamToWrite = null;
+		}
 	}
 
 	public virtual void Dispose() {
